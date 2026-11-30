@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "homeberry-sync-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "homeberry-sync-core",
@@ -488,7 +488,7 @@ dependencies = [
 
 [[package]]
 name = "homeberry-sync-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "homeberry-sync-crdt"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "homeberry-sync-relay"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "homeberry-sync-core",

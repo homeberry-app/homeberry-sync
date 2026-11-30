@@ -9,12 +9,17 @@ repository.workspace = true
 [[bin]]
 name = "homeberry-sync-relay"
 path = "src/main.rs"
+required-features = ["server"]
+
+[features]
+default = ["server"]
+server = ["dep:axum", "dep:rusqlite", "dep:tokio"]
 
 [dependencies]
-axum.workspace = true
+axum = { workspace = true, optional = true }
 homeberry-sync-core = { path = "../homeberry-sync-core" }
-rusqlite.workspace = true
+rusqlite = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, optional = true }

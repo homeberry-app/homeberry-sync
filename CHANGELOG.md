@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.1.1] - 2026-11-30
+
+### Changed
+- Made the `homeberry-sync-relay` Axum/SQLite server optional behind the default `server` feature so embedders that bring their own HTTP router or SQLite stack can depend on `PresenceHub` with `default-features = false`.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added
