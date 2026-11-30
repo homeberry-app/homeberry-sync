@@ -1,66 +1,104 @@
-# homeberry-sync
+<p align="center">
+  <a href="https://homeberry.app">
+    <img src="./assets/homeberry-symbol.svg" width="84" height="84" alt="Homeberry" />
+  </a>
+</p>
 
-**End-to-end encrypted, local-first CRDT collaboration & zero-knowledge relay in Rust.**
+<h1 align="center">homeberry-sync</h1>
 
-Extracted from [Homeberry](https://homeberry.app) — the offline-first personal & family workspace for iPhone, iPad, and Mac.
+<p align="center">
+  <strong>End-to-end encrypted, local-first CRDT collaboration &amp; zero-knowledge relay in Rust.</strong><br />
+  Powering live family collaboration, offline sync, and encrypted presence in <a href="https://homeberry.app">Homeberry</a>.
+</p>
 
+<p align="center">
+  <a href="https://github.com/homeberry-app/homeberry-sync/actions/workflows/ci.yml">
+    <img src="https://img.shields.io/github/actions/workflow/status/homeberry-app/homeberry-sync/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" />
+  </a>
+  <img src="https://img.shields.io/badge/protocol-HBSYNC01-b51752?style=flat-square" alt="Protocol HBSYNC01" />
+  <img src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-2d6a4f?style=flat-square" alt="License: MIT OR Apache-2.0" />
+  <img src="https://img.shields.io/badge/rust-2024%20edition-f4a261?style=flat-square" alt="Rust 2024" />
+</p>
+
+---
+
+## Architecture
+
+`homeberry-sync` lets peers edit rich block documents offline in a local **`yrs` (Yjs)** CRDT and converge seamlessly over a **zero-knowledge relay** that never sees plaintext documents, cursors, or keys.
+
+```text
+  Peer A (iOS / macOS / Rust)                      Peer B (iOS / macOS / Rust)
+  ┌──────────────────────────┐                     ┌──────────────────────────┐
+  │  SyncDocument (yrs CRDT) │                     │  SyncDocument (yrs CRDT) │
+  │  HKDF + ChaCha20Poly1305 │                     │  HKDF + ChaCha20Poly1305 │
+  └────────────┬─────────────┘                     └────────────▲─────────────┘
+               │ HBSYNC01 ciphertext                            │ HBSYNC01 ciphertext
+               │ (channel_id = SHA-256(capability))             │ (authenticated AAD)
+               ▼                                                │
+  ┌───────────────────────────────────────────────────────────────────────────┐
+  │                    homeberry-sync-relay (Axum + SQLite)                   │
+  │  • Opaque monotonic mailboxes       • Long-poll wakeups (/wait)           │
+  │  • 15s TTL PresenceHub              • Zero plaintext / zero key storage   │
+  └───────────────────────────────────────────────────────────────────────────┘
 ```
-  Peer A (iOS / Mac / Rust)                       Peer B (iOS / Mac / Rust)
-  ┌───────────────────────┐                       ┌───────────────────────┐
-  │  Local yrs CRDT Doc   │                       │  Local yrs CRDT Doc   │
-  │  ChaCha20-Poly1305    │                       │  ChaCha20-Poly1305    │
-  └──────────┬────────────┘                       └───────────▲───────────┘
-             │ HBSYNC01 ciphertext                            │ HBSYNC01 ciphertext
-             │ (server never sees plaintext)                  │
-             ▼                                                │
-  ┌───────────────────────────────────────────────────────────────────────┐
-  │                 homeberry-sync-relay (Axum + SQLite)                  │
-  │   • Capability-hashed mailboxes      • Long-poll notifications        │
-  │   • Ephemeral 15s PresenceHub        • Zero plaintext / zero keys     │
-  └───────────────────────────────────────────────────────────────────────┘
-```
 
-## Why `homeberry-sync`?
+## Highlights
 
-- **Zero-knowledge by construction:** Channel IDs are `SHA-256(capability_secret)`. Content keys are HKDF-derived independently from mailbox capabilities. The relay never sees plaintext documents, cursors, or keys.
-- **True offline-first CRDTs:** Powered by `yrs` (Yjs in Rust) with character-level text merging, ordered blocks with stable UUIDs, and arbitrary JSON metadata.
-- **Live presence included:** Ephemeral encrypted presence heartbeats for live cursors, typing indicators, and block drag states.
-- **Embeddable or standalone:** Mount the Axum `Router` inside your own server, or run `homeberry-sync-relay` as a single self-hosted binary.
-- **Permissive licensing:** Dual-licensed under `MIT OR Apache-2.0`.
+- **Zero-knowledge by construction:** Channel IDs are `SHA-256(capability_secret)`. Mailbox capabilities and ChaCha20-Poly1305 content keys are domain-separated via HKDF-SHA256 — the relay verifies authorization without ever being able to decrypt a single byte.
+- **Memory-safe key hygiene:** `RootKey` and `ChannelKeys` automatically zeroize key material on drop (`zeroize`).
+- **True offline-first CRDTs:** Built on `yrs` (Yjs v1 binary format) with ordered UUID blocks, character-level concurrent text merging, state-vector diffs, and bounded payload limits.
+- **Live encrypted presence:** Ephemeral, 15-second TTL presence rooms for real-time cursors, typing indicators, and block drag states.
+- **Embeddable or standalone:** Mount `homeberry_sync_relay::router(state)` inside any Axum server (as Homeberry Hub does in production), or run `homeberry-sync-relay` as a single self-hosted binary.
 
 ## Workspace Crates
 
-| Crate | Purpose |
+| Crate | Description |
 |---|---|
-| `homeberry-sync-core` | HKDF-SHA256 key derivation, `HBSYNC01` ChaCha20-Poly1305 envelopes, wire types |
-| `homeberry-sync-crdt` | Generic block-based CRDT document engine built on `yrs` |
-| `homeberry-sync-relay` | Zero-knowledge Axum relay & `PresenceHub` (SQLite or in-memory) + CLI binary |
-| `homeberry-sync-client` | Async Rust client for encrypted mailbox sync & live presence |
+| [`homeberry-sync-core`](./crates/homeberry-sync-core) | `RootKey`, HKDF-SHA256 capability derivation, `HBSYNC01` ChaCha20-Poly1305 envelopes, wire DTOs |
+| [`homeberry-sync-crdt`](./crates/homeberry-sync-crdt) | Generic block-oriented CRDT document engine built on `yrs` |
+| [`homeberry-sync-relay`](./crates/homeberry-sync-relay) | Embeddable Axum zero-knowledge relay, SQLite mailbox store, `PresenceHub`, and CLI server |
+| [`homeberry-sync-client`](./crates/homeberry-sync-client) | Async Rust client for encrypted mailbox sync, long-poll wait, and live presence |
 
 ## Quickstart
 
-Run the full test suite:
+### 1. Run the two-peer encrypted collab demo
 
-```bash
-cargo test --workspace
-```
-
-Run the live two-peer encrypted collaboration demo (spins up an in-process zero-knowledge relay, connects Alice & Bob, edits concurrently offline, syncs through the relay, exchanges encrypted presence, and proves deterministic convergence):
+Spins up an in-process zero-knowledge relay, pairs Alice & Bob with a shared 256-bit `RootKey`, performs concurrent offline character edits, syncs encrypted envelopes through the relay, exchanges encrypted cursor presence, and verifies deterministic convergence:
 
 ```bash
 cargo run -p homeberry-sync-client --example two_peer_collab
 ```
 
-Run a standalone self-hosted relay server:
+### 2. Run a self-hosted relay server
 
 ```bash
-cargo run -p homeberry-sync-relay -- --bind 127.0.0.1:8787 --db ./relay.sqlite
+cargo run --release -p homeberry-sync-relay -- --bind 0.0.0.0:8787 --db ./relay.sqlite
 ```
 
-## Protocol Specification
+### 3. Embed inside your own Axum app
 
-See [PROTOCOL.md](./PROTOCOL.md) for the complete wire format, HKDF domain separation, AEAD AAD construction, HTTP endpoints, and threat model.
+```rust
+use homeberry_sync_relay::{RelayState, router, store::RelayStore};
+
+let state = RelayState::new(RelayStore::open("./relay.sqlite")?);
+let app = router(state);
+```
+
+## Security & Protocol Specification
+
+- **[PROTOCOL.md](./PROTOCOL.md)** — Full `HBSYNC01` binary envelope layout, HKDF domain separation, HTTP endpoints, and threat model.
+- **[SECURITY.md](./SECURITY.md)** — Vulnerability reporting and security guarantees.
+- **[CONTRIBUTING.md](./CONTRIBUTING.md)** — Development workflow and PR guidelines.
+
+## Used in Production
+
+`homeberry-sync` is extracted from and actively used inside **[Homeberry](https://homeberry.app)** — the private, offline-first family workspace for iPhone, iPad, Mac, and self-hosted Homeberry Hub.
 
 ## License
 
-Licensed under either of [Apache License, Version 2.0](./LICENSE-APACHE) or [MIT License](./LICENSE-MIT) at your option.
+Dual-licensed under either of:
+
+- [Apache License, Version 2.0](./LICENSE-APACHE)
+- [MIT License](./LICENSE-MIT)
+
+at your option.

@@ -1,6 +1,6 @@
 //! In-memory, TTL-bounded zero-knowledge presence hub.
 
-use homeberry_sync_core::{PresencePeerRecord, verify_capability};
+use homeberry_sync_core::{PresencePeerRecord, sha256_hex, verify_capability};
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -21,7 +21,12 @@ pub enum PresenceError {
 
 #[derive(Default)]
 pub struct PresenceHub {
-    channels: HashMap<String, HashMap<String, PresenceRecord>>,
+    channels: HashMap<String, PresenceChannel>,
+}
+
+struct PresenceChannel {
+    capability_hash: String,
+    peers: HashMap<String, PresenceRecord>,
 }
 
 struct PresenceRecord {
@@ -35,6 +40,7 @@ impl PresenceHub {
     pub const MAX_PEERS_PER_CHANNEL: usize = 32;
     pub const MAX_CIPHERTEXT_BYTES: usize = 8192;
 
+    /// Strict `HBSYNC01` presence heartbeat where `channel_id` must equal `SHA-256(capability)`.
     pub fn heartbeat(
         &mut self,
         channel_id: &str,
@@ -44,37 +50,65 @@ impl PresenceHub {
         leaving: bool,
     ) -> Result<Vec<PresencePeerRecord>, PresenceError> {
         verify_capability(channel_id, capability).map_err(|_| PresenceError::Unauthorized)?;
-        if sender.is_empty() || sender.len() > 64 {
+        self.heartbeat_bound(channel_id, capability, sender, ciphertext, leaving)
+    }
+
+    /// Presence heartbeat for arbitrary channel identifiers bound to the SHA-256 digest
+    /// of the capability presented by the first active peer (used by legacy/named rooms).
+    pub fn heartbeat_bound(
+        &mut self,
+        channel: &str,
+        capability: &str,
+        sender: &str,
+        ciphertext: Option<String>,
+        leaving: bool,
+    ) -> Result<Vec<PresencePeerRecord>, PresenceError> {
+        if capability.len() < 16 || sender.is_empty() || sender.len() > 64 {
             return Err(PresenceError::InvalidParams);
         }
 
         let now = Instant::now();
-        self.channels.retain(|_, peers| {
-            peers.retain(|_, rec| now.duration_since(rec.updated_at) < Self::TTL);
-            !peers.is_empty()
+        self.channels.retain(|_, ch| {
+            ch.peers
+                .retain(|_, rec| now.duration_since(rec.updated_at) < Self::TTL);
+            !ch.peers.is_empty()
         });
 
-        if !self.channels.contains_key(channel_id) {
+        let cap_hash = sha256_hex(capability.as_bytes());
+        if let Some(existing) = self.channels.get(channel)
+            && existing.capability_hash != cap_hash
+        {
+            return Err(PresenceError::Unauthorized);
+        }
+
+        if !self.channels.contains_key(channel) {
             if leaving {
                 return Ok(Vec::new());
             }
             if self.channels.len() >= Self::MAX_CHANNELS {
                 return Err(PresenceError::CapacityReached);
             }
-            self.channels.insert(channel_id.to_owned(), HashMap::new());
+            self.channels.insert(
+                channel.to_owned(),
+                PresenceChannel {
+                    capability_hash: cap_hash,
+                    peers: HashMap::new(),
+                },
+            );
         }
 
-        let peers_map = self.channels.get_mut(channel_id).unwrap();
+        let entry = self.channels.get_mut(channel).unwrap();
         if leaving {
-            peers_map.remove(sender);
+            entry.peers.remove(sender);
         } else if let Some(ct) = ciphertext.filter(|s| !s.is_empty()) {
             if ct.len() > Self::MAX_CIPHERTEXT_BYTES {
                 return Err(PresenceError::PayloadTooLarge);
             }
-            if !peers_map.contains_key(sender) && peers_map.len() >= Self::MAX_PEERS_PER_CHANNEL {
+            if !entry.peers.contains_key(sender) && entry.peers.len() >= Self::MAX_PEERS_PER_CHANNEL
+            {
                 return Err(PresenceError::CapacityReached);
             }
-            peers_map.insert(
+            entry.peers.insert(
                 sender.to_owned(),
                 PresenceRecord {
                     ciphertext: ct,
@@ -83,7 +117,8 @@ impl PresenceHub {
             );
         }
 
-        let remote_peers = peers_map
+        let remote_peers = entry
+            .peers
             .iter()
             .filter(|(id, _)| id.as_str() != sender)
             .map(|(id, rec)| PresencePeerRecord {
@@ -93,8 +128,8 @@ impl PresenceHub {
             })
             .collect();
 
-        if peers_map.is_empty() {
-            self.channels.remove(channel_id);
+        if entry.peers.is_empty() {
+            self.channels.remove(channel);
         }
         Ok(remote_peers)
     }

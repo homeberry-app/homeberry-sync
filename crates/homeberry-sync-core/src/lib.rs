@@ -11,6 +11,7 @@ use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use zeroize::Zeroize;
 
 /// 8-byte binary envelope magic header (`HBSYNC01`).
 pub const ENVELOPE_MAGIC: &[u8; 8] = b"HBSYNC01";
@@ -99,6 +100,12 @@ impl RootKey {
     }
 }
 
+impl Drop for RootKey {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
 impl std::fmt::Debug for RootKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("RootKey([REDACTED])")
@@ -149,6 +156,15 @@ impl ChannelKeys {
             .map_err(|_| SyncCoreError::InvalidEnvelope)?;
         let (_seq, json) = open_envelope(&self.presence_key, &self.presence_channel_id, &raw)?;
         serde_json::from_slice(&json).map_err(|_| SyncCoreError::InvalidEnvelope)
+    }
+}
+
+impl Drop for ChannelKeys {
+    fn drop(&mut self) {
+        self.mailbox_secret.zeroize();
+        self.content_key.zeroize();
+        self.presence_secret.zeroize();
+        self.presence_key.zeroize();
     }
 }
 
