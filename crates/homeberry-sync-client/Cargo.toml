@@ -1,0 +1,21 @@
+[package]
+name = "homeberry-sync-client"
+description = "Async Rust client for end-to-end encrypted Homeberry Sync mailboxes, CRDT documents, and live presence."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+homeberry-sync-core = { path = "../homeberry-sync-core" }
+homeberry-sync-crdt = { path = "../homeberry-sync-crdt" }
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+homeberry-sync-relay = { path = "../homeberry-sync-relay" }
+tokio.workspace = true
+uuid.workspace = true

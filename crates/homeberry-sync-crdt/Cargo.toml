@@ -1,0 +1,14 @@
+[package]
+name = "homeberry-sync-crdt"
+description = "Generic block-oriented CRDT document engine built on yrs (Yjs in Rust) for local-first realtime collaboration."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+yrs.workspace = true
