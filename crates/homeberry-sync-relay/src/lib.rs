@@ -1,5 +1,7 @@
 //! Embeddable Axum zero-knowledge relay & live presence server for Homeberry Sync.
 
+#![forbid(unsafe_code)]
+
 pub mod presence;
 #[cfg(feature = "server")]
 pub mod store;

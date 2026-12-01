@@ -1,5 +1,7 @@
 //! Standalone zero-knowledge Homeberry Sync relay CLI server.
 
+#![forbid(unsafe_code)]
+
 use homeberry_sync_relay::{RelayState, router, store::RelayStore};
 use std::{env, net::SocketAddr};
 use tokio::net::TcpListener;

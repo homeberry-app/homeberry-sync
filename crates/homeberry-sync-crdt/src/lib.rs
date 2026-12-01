@@ -5,6 +5,8 @@
 //! document-level metadata map. Any two peers can edit concurrently offline or online and
 //! converge deterministically by exchanging compact binary updates.
 
+#![forbid(unsafe_code)]
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;

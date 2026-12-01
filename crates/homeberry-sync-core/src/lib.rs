@@ -1,6 +1,8 @@
 //! Zero-knowledge envelope cryptography, HKDF capability derivation, and wire types
 //! for the Homeberry Sync (`HBSYNC01`) protocol.
 
+#![forbid(unsafe_code)]
+
 use base64::Engine as _;
 use chacha20poly1305::{
     ChaCha20Poly1305, Nonce,

@@ -1,5 +1,7 @@
 //! Async client for end-to-end encrypted Homeberry Sync mailboxes & live presence.
 
+#![forbid(unsafe_code)]
+
 use homeberry_sync_core::{
     CAPABILITY_HEADER, ChannelKeys, PresenceHeartbeatRequest, PresenceHeartbeatResponse,
     RelayAckRequest, RelayHead, SyncCoreError,
