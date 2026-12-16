@@ -101,18 +101,39 @@ mod server {
         (status, err.to_string())
     }
 
+    async fn run_store<T, F>(
+        store: Arc<Mutex<RelayStore>>,
+        op: F,
+    ) -> Result<T, (StatusCode, String)>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut RelayStore) -> Result<T, RelayStoreError> + Send + 'static,
+    {
+        tokio::task::spawn_blocking(move || {
+            let mut guard = store.lock().unwrap_or_else(|e| e.into_inner());
+            op(&mut guard).map_err(map_store_error)
+        })
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "relay store task failed".into(),
+            )
+        })?
+    }
+
     async fn get_head(
         State(state): State<RelayState>,
         Path(channel_id): Path<String>,
         headers: HeaderMap,
     ) -> Result<Json<RelayHead>, (StatusCode, String)> {
-        let secret = capability_header(&headers).map_err(|s| (s, "missing capability".into()))?;
-        let head = state
-            .store
-            .lock()
-            .unwrap()
-            .head(&channel_id, secret)
-            .map_err(map_store_error)?;
+        let secret = capability_header(&headers)
+            .map_err(|s| (s, "missing capability".into()))?
+            .to_owned();
+        let head = run_store(state.store.clone(), move |store| {
+            store.head(&channel_id, &secret)
+        })
+        .await?;
         Ok(Json(head))
     }
 
@@ -128,13 +149,14 @@ mod server {
         headers: HeaderMap,
         body: Bytes,
     ) -> Result<Json<RelayHead>, (StatusCode, String)> {
-        let secret = capability_header(&headers).map_err(|s| (s, "missing capability".into()))?;
-        let head = state
-            .store
-            .lock()
-            .unwrap()
-            .put(&channel_id, secret, query.sequence, &body)
-            .map_err(map_store_error)?;
+        let secret = capability_header(&headers)
+            .map_err(|s| (s, "missing capability".into()))?
+            .to_owned();
+        let channel_for_store = channel_id.clone();
+        let head = run_store(state.store.clone(), move |store| {
+            store.put(&channel_for_store, &secret, query.sequence, &body)
+        })
+        .await?;
         let _ = state.events.send(ChannelEvent {
             channel_id,
             sequence: head.sequence,
@@ -147,13 +169,13 @@ mod server {
         Path(channel_id): Path<String>,
         headers: HeaderMap,
     ) -> Result<Response, (StatusCode, String)> {
-        let secret = capability_header(&headers).map_err(|s| (s, "missing capability".into()))?;
-        let (head, bytes) = state
-            .store
-            .lock()
-            .unwrap()
-            .body(&channel_id, secret)
-            .map_err(map_store_error)?;
+        let secret = capability_header(&headers)
+            .map_err(|s| (s, "missing capability".into()))?
+            .to_owned();
+        let (head, bytes) = run_store(state.store.clone(), move |store| {
+            store.body(&channel_id, &secret)
+        })
+        .await?;
         Ok((
             StatusCode::OK,
             [
@@ -178,13 +200,13 @@ mod server {
         headers: HeaderMap,
         Json(req): Json<RelayAckRequest>,
     ) -> Result<Json<RelayHead>, (StatusCode, String)> {
-        let secret = capability_header(&headers).map_err(|s| (s, "missing capability".into()))?;
-        let head = state
-            .store
-            .lock()
-            .unwrap()
-            .ack(&channel_id, secret, req.sequence, &req.digest)
-            .map_err(map_store_error)?;
+        let secret = capability_header(&headers)
+            .map_err(|s| (s, "missing capability".into()))?
+            .to_owned();
+        let head = run_store(state.store.clone(), move |store| {
+            store.ack(&channel_id, &secret, req.sequence, &req.digest)
+        })
+        .await?;
         Ok(Json(head))
     }
 
@@ -193,13 +215,14 @@ mod server {
         Path(channel_id): Path<String>,
         headers: HeaderMap,
     ) -> Result<Json<RelayHead>, (StatusCode, String)> {
-        let secret = capability_header(&headers).map_err(|s| (s, "missing capability".into()))?;
-        let head = state
-            .store
-            .lock()
-            .unwrap()
-            .revoke(&channel_id, secret)
-            .map_err(map_store_error)?;
+        let secret = capability_header(&headers)
+            .map_err(|s| (s, "missing capability".into()))?
+            .to_owned();
+        let channel_for_store = channel_id.clone();
+        let head = run_store(state.store.clone(), move |store| {
+            store.revoke(&channel_for_store, &secret)
+        })
+        .await?;
         let _ = state.events.send(ChannelEvent {
             channel_id,
             sequence: u64::MAX,
@@ -224,34 +247,37 @@ mod server {
         Query(query): Query<WaitQuery>,
         headers: HeaderMap,
     ) -> Result<Json<RelayHead>, (StatusCode, String)> {
-        let secret = capability_header(&headers).map_err(|s| (s, "missing capability".into()))?;
+        let secret = capability_header(&headers)
+            .map_err(|s| (s, "missing capability".into()))?
+            .to_owned();
         let mut rx = state.events.subscribe();
-        let current = state
-            .store
-            .lock()
-            .unwrap()
-            .head(&channel_id, secret)
-            .map_err(map_store_error)?;
+        let ch_initial = channel_id.clone();
+        let secret_initial = secret.clone();
+        let current = run_store(state.store.clone(), move |store| {
+            store.head(&ch_initial, &secret_initial)
+        })
+        .await?;
         if current.sequence > query.after || current.revoked {
             return Ok(Json(current));
         }
 
         let timeout = Duration::from_millis(query.timeout_ms.min(30_000));
         let _ = tokio::time::timeout(timeout, async {
-            while let Ok(evt) = rx.recv().await {
-                if evt.channel_id == channel_id && evt.sequence > query.after {
-                    break;
+            loop {
+                match rx.recv().await {
+                    Ok(evt) if evt.channel_id == channel_id && evt.sequence > query.after => break,
+                    Ok(_) => continue,
+                    Err(broadcast::error::RecvError::Lagged(_)) => break,
+                    Err(broadcast::error::RecvError::Closed) => break,
                 }
             }
         })
         .await;
 
-        let latest = state
-            .store
-            .lock()
-            .unwrap()
-            .head(&channel_id, secret)
-            .map_err(map_store_error)?;
+        let latest = run_store(state.store.clone(), move |store| {
+            store.head(&channel_id, &secret)
+        })
+        .await?;
         Ok(Json(latest))
     }
 

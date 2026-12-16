@@ -50,6 +50,8 @@ impl RelayStore {
     fn init(conn: Connection) -> Result<Self, RelayStoreError> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
+             PRAGMA busy_timeout = 5000;
+             PRAGMA synchronous = NORMAL;
              CREATE TABLE IF NOT EXISTS relay_mailboxes (
                  id TEXT PRIMARY KEY NOT NULL,
                  sequence INTEGER NOT NULL DEFAULT 0,
