@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Merged `homeberry-relay` (`prism-relay` `0.2.0`, `PRLY0001` blind TLS 1.3 rendezvous tunnel, MIT) into `crates/homeberry-relay` alongside its Dockerfile, `PROTOCOL.md`, `SECURITY.md`, and integration tests, with `#![forbid(unsafe_code)]`.
+
 ## [0.1.1] - 2026-11-30
 
 ### Changed

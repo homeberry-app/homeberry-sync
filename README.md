@@ -58,6 +58,7 @@
 | [`homeberry-sync-crdt`](./crates/homeberry-sync-crdt) | Generic block-oriented CRDT document engine built on `yrs` |
 | [`homeberry-sync-relay`](./crates/homeberry-sync-relay) | Embeddable Axum zero-knowledge relay, SQLite mailbox store, `PresenceHub`, and CLI server |
 | [`homeberry-sync-client`](./crates/homeberry-sync-client) | Async Rust client for encrypted mailbox sync, long-poll wait, and live presence |
+| [`homeberry-relay` (`prism-relay`)](./crates/homeberry-relay) | Stateless blind TLS 1.3 TCP rendezvous tunnel (`PRLY0001`, MIT) for away-from-home access to a self-hosted Homeberry Hub |
 
 ## Quickstart
 
@@ -87,6 +88,7 @@ let app = router(state);
 ## Security & Protocol Specification
 
 - **[PROTOCOL.md](./PROTOCOL.md)** — Full `HBSYNC01` binary envelope layout, HKDF domain separation, HTTP endpoints, and threat model.
+- **[crates/homeberry-relay/PROTOCOL.md](./crates/homeberry-relay/PROTOCOL.md)** — `PRLY0001` blind TLS 1.3 rendezvous tunnel wire format, bounds, and threat model.
 - **[SECURITY.md](./SECURITY.md)** — Vulnerability reporting and security guarantees.
 - **[CONTRIBUTING.md](./CONTRIBUTING.md)** — Development workflow and PR guidelines.
 
@@ -101,4 +103,4 @@ Dual-licensed under either of:
 - [Apache License, Version 2.0](./LICENSE-APACHE)
 - [MIT License](./LICENSE-MIT)
 
-at your option.
+at your option. (`crates/homeberry-relay` is licensed under the [MIT License](./crates/homeberry-relay/LICENSE).)
