@@ -254,7 +254,7 @@ impl Relay {
         if hub_hash == client_hash {
             return Err(RouteError::Invalid);
         }
-        let mut guard = self.routes.write().unwrap();
+        let mut guard = self.routes.write().unwrap_or_else(|e| e.into_inner());
         if guard.contains_key(&id) {
             return Err(RouteError::Duplicate);
         }
@@ -279,7 +279,7 @@ impl Relay {
         hub_token: Option<&[u8; 32]>,
         is_admin: bool,
     ) -> std::result::Result<bool, RouteError> {
-        let mut guard = self.routes.write().unwrap();
+        let mut guard = self.routes.write().unwrap_or_else(|e| e.into_inner());
         let Some(existing) = guard.get(id) else {
             return Ok(false);
         };
@@ -297,11 +297,11 @@ impl Relay {
     }
 
     pub fn route_count(&self) -> usize {
-        self.routes.read().unwrap().len()
+        self.routes.read().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     pub fn snapshot_routes(&self) -> Vec<RouteConfig> {
-        let guard = self.routes.read().unwrap();
+        let guard = self.routes.read().unwrap_or_else(|e| e.into_inner());
         let mut out: Vec<_> = guard
             .iter()
             .map(|(id, route)| RouteConfig {
@@ -358,7 +358,13 @@ impl Relay {
         let id: [u8; 32] = header[9..41].try_into()?;
         let token: [u8; 32] = header[41..].try_into()?;
         let hash = token_hash(&token);
-        let Some(route) = self.routes.read().unwrap().get(&id).cloned() else {
+        let Some(route) = self
+            .routes
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&id)
+            .cloned()
+        else {
             return Err(fail("unauthorized").into());
         };
         let expected = if header[8] == HUB {
@@ -371,7 +377,7 @@ impl Relay {
         }
         if header[8] == CLIENT {
             let sender = {
-                let mut waiting = route.waiting.lock().unwrap();
+                let mut waiting = route.waiting.lock().unwrap_or_else(|e| e.into_inner());
                 waiting.retain(|s| !s.is_closed());
                 waiting.pop_front()
             };
@@ -393,7 +399,7 @@ impl Relay {
         tokio::time::timeout(self.limits.handshake, stream.write_u8(READY)).await??;
         let (sender, receiver) = oneshot::channel();
         {
-            let mut waiting = route.waiting.lock().unwrap();
+            let mut waiting = route.waiting.lock().unwrap_or_else(|e| e.into_inner());
             waiting.retain(|s| !s.is_closed());
             waiting.push_back(sender);
         }

@@ -358,7 +358,7 @@ mod tests {
         assert!(other.open_mailbox(&env).is_err());
 
         // Tampering with embedded sequence must fail AAD verification.
-        let mut tampered = env.clone();
+        let mut tampered = env;
         tampered[8..16].copy_from_slice(&8u64.to_be_bytes());
         assert!(ch.open_mailbox(&tampered).is_err());
     }

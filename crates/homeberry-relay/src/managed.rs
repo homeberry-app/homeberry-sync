@@ -16,6 +16,7 @@ use std::{
     fs,
     io::Write,
     net::SocketAddr,
+    ops::Deref,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -256,8 +257,7 @@ impl RateLimiter {
     }
 }
 
-#[derive(Clone)]
-pub struct ManagedState {
+pub struct ManagedStateInner {
     pub relay: Arc<Relay>,
     pub data_dir: PathBuf,
     pub relay_address: String,
@@ -267,13 +267,24 @@ pub struct ManagedState {
     pub trusted_certificate: Option<String>,
     enrollment_hash: Option<[u8; 32]>,
     admin_hash: Option<[u8; 32]>,
-    rate_limiter: Arc<Mutex<RateLimiter>>,
-    persist_lock: Arc<Mutex<()>>,
+    rate_limiter: Mutex<RateLimiter>,
+    persist_lock: Mutex<()>,
+}
+
+#[derive(Clone)]
+pub struct ManagedState(Arc<ManagedStateInner>);
+
+impl Deref for ManagedState {
+    type Target = ManagedStateInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 impl ManagedState {
     pub fn new(relay: Arc<Relay>, config: &ManagedConfig, identity: &TlsIdentity) -> Self {
-        Self {
+        Self(Arc::new(ManagedStateInner {
             relay,
             data_dir: config.data_dir.clone(),
             relay_address: config.relay_address(),
@@ -289,9 +300,9 @@ impl ManagedState {
                 .admin_token
                 .as_deref()
                 .map(|t| Sha256::digest(t.as_bytes()).into()),
-            rate_limiter: Arc::new(Mutex::new(RateLimiter::new(30))),
-            persist_lock: Arc::new(Mutex::new(())),
-        }
+            rate_limiter: Mutex::new(RateLimiter::new(30)),
+            persist_lock: Mutex::new(()),
+        }))
     }
 
     fn bearer_matches(headers: &HeaderMap, expected_hash: Option<[u8; 32]>) -> bool {
@@ -311,10 +322,17 @@ impl ManagedState {
         bool::from(actual.ct_eq(&expected))
     }
 
-    fn save_routes(&self) -> Result<()> {
-        let _guard = self.persist_lock.lock().unwrap();
+    fn save_routes_blocking(&self) -> Result<()> {
+        let _guard = self.persist_lock.lock().unwrap_or_else(|e| e.into_inner());
         let snapshot = self.relay.snapshot_routes();
         persist_routes(&self.data_dir, &snapshot)
+    }
+
+    async fn save_routes_async(&self) -> Result<()> {
+        let state = self.clone();
+        tokio::task::spawn_blocking(move || state.save_routes_blocking())
+            .await
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { Box::new(e) })?
     }
 }
 
@@ -394,7 +412,12 @@ async fn handle_register_route(
         ));
     }
 
-    if !state.rate_limiter.lock().unwrap().allow() {
+    if !state
+        .rate_limiter
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .allow()
+    {
         return Err(err_json(
             StatusCode::TOO_MANY_REQUESTS,
             "too many route registrations; try again shortly",
@@ -409,7 +432,7 @@ async fn handle_register_route(
 
     match state.relay.register_route(route) {
         Ok(()) => {
-            if state.save_routes().is_err() {
+            if state.save_routes_async().await.is_err() {
                 if let Ok(id_bytes) = hex32(&body.id) {
                     let _ = state.relay.revoke_route(&id_bytes, None, true);
                 }
@@ -461,7 +484,7 @@ async fn handle_revoke_route(
         .revoke_route(&id_bytes, hub_token.as_ref(), is_admin)
     {
         Ok(true) => {
-            let _ = state.save_routes();
+            let _ = state.save_routes_async().await;
             Ok((
                 StatusCode::OK,
                 Json(serde_json::json!({ "ok": true, "revoked": true })),

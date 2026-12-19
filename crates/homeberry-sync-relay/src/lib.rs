@@ -291,7 +291,7 @@ mod server {
         let peers = state
             .presence
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .heartbeat(
                 &channel_id,
                 secret,

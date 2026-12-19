@@ -36,6 +36,15 @@ uuid = { version = "1", features = ["serde", "v4"] }
 yrs = "0.28.2"
 zeroize = "1"
 
+[workspace.lints.clippy]
+inefficient_to_string = "warn"
+panic = "warn"
+redundant_clone = "warn"
+todo = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
+
 [profile.release]
 strip = true
 lto = "thin"
+codegen-units = 1

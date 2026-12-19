@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
+
 use prism_relay::{
     CLIENT, HUB, Limits, MATCHED, PeerSettings, READY, Relay, client_tls_from_pem, encode_hex,
     managed::{

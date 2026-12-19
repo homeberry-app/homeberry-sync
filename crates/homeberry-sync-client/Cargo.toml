@@ -19,3 +19,6 @@ axum.workspace = true
 homeberry-sync-relay = { path = "../homeberry-sync-relay" }
 tokio.workspace = true
 uuid.workspace = true
+
+[lints]
+workspace = true

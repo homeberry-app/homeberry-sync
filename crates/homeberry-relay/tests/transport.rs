@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used, clippy::panic)]
+
 use prism_relay::*;
 use std::{sync::Arc, time::Duration};
 use tokio::{

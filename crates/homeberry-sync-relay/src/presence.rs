@@ -75,29 +75,25 @@ impl PresenceHub {
         });
 
         let cap_hash = sha256_hex(capability.as_bytes());
-        if let Some(existing) = self.channels.get(channel)
-            && existing.capability_hash != cap_hash
-        {
-            return Err(PresenceError::Unauthorized);
-        }
-
-        if !self.channels.contains_key(channel) {
+        let entry = if let Some(existing) = self.channels.get_mut(channel) {
+            if existing.capability_hash != cap_hash {
+                return Err(PresenceError::Unauthorized);
+            }
+            existing
+        } else {
             if leaving {
                 return Ok(Vec::new());
             }
             if self.channels.len() >= Self::MAX_CHANNELS {
                 return Err(PresenceError::CapacityReached);
             }
-            self.channels.insert(
-                channel.to_owned(),
-                PresenceChannel {
+            self.channels
+                .entry(channel.to_owned())
+                .or_insert_with(|| PresenceChannel {
                     capability_hash: cap_hash,
                     peers: HashMap::new(),
-                },
-            );
-        }
-
-        let entry = self.channels.get_mut(channel).unwrap();
+                })
+        };
         if leaving {
             entry.peers.remove(sender);
         } else if let Some(ct) = ciphertext.filter(|s| !s.is_empty()) {
